@@ -4,7 +4,12 @@ XMPlay input plugin for USF rips (`.miniusf` and `.usf`). It uses the same playe
 game's code on an emulated Nintendo 64, and the game's audio microcode on the emulated RSP.
 
 XMPlay is a 32-bit program for Windows. The plugin is therefore a 32-bit DLL, `xmp-usfplay.dll`, built with clang-cl. It
-requires XMPlay 3.8.2 or later. Put it in XMPlay's folder, or in a folder inside it, and restart XMPlay.
+requires XMPlay 3.8.2 or later.
+
+## Installing
+
+The Releases page has `xmp-usfplay-X.Y.Z.zip`, with the DLL and the licences. Put `xmp-usfplay.dll` in XMPlay's folder,
+or in a folder inside it, and restart XMPlay.
 
 ## Features
 

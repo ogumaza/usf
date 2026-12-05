@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.20)
-project(usf VERSION 1.3.0 LANGUAGES C CXX)
+project(usf VERSION 1.4.0 LANGUAGES C CXX)
 
 # xsflib is a library for players and rippers of the PSF family. It's a submodule. XsflibProject.cmake in xsflib sets
 # what a project built on xsflib starts with: C++20, a release build by default, the static C runtime, the options that
@@ -80,10 +80,17 @@ add_library(usf_rip STATIC
     src/rip/games/aleck64_tower_and_shaft.cpp
     src/rip/games/aleck64_vivid_dolls.cpp
     src/rip/games/games.h
+    src/rip/games/konami.cpp
+    src/rip/games/konami.h
     src/rip/games/nus_czle_usa_rev2.cpp
     src/rip/games/nus_n2ve_usa.cpp
+    src/rip/games/nus_nafj_jpn.cpp
     src/rip/games/nus_ncte_usa_rev1.cpp
     src/rip/games/nus_ncwe_usa.cpp
+    src/rip/games/nus_nd3j_jpn.cpp
+    src/rip/games/nus_nd4j_jpn.cpp
+    src/rip/games/nus_ndqe_usa.cpp
+    src/rip/games/nus_ndte_usa.cpp
     src/rip/games/nus_ngee_usa.cpp
     src/rip/games/nus_nkte_usa.cpp
     src/rip/games/nus_nm8e_usa.cpp
@@ -93,11 +100,16 @@ add_library(usf_rip STATIC
     src/rip/games/nus_npge_usa.cpp
     src/rip/games/nus_npne_usa.cpp
     src/rip/games/nus_npoe_usa_rev2.cpp
+    src/rip/games/nus_ns4j_jpn.cpp
+    src/rip/games/nus_nsij_jpn.cpp
     src/rip/games/nus_nsme_usa.cpp
     src/rip/games/nus_nsme_usa_music.cpp
+    src/rip/games/nus_nssj_jpn.cpp
+    src/rip/games/nus_nthe_usa_rev1.cpp
     src/rip/games/nus_nwre_usa_rev1.cpp
     src/rip/games/nus_nx2e_usa.cpp
     src/rip/games/nus_nyse_usa.cpp
+    src/rip/games/nus_nywj_jpn_rev2.cpp
     src/rip/games/nus_nzse_usa.cpp
     src/rip/games/tracks.cpp
     src/rip/games/tracks.h
@@ -118,6 +130,12 @@ add_library(usf_rip STATIC
     src/rip/trim.h
 )
 target_link_libraries(usf_rip PUBLIC usf_write xsflib::rip xsflib::rom_set ultralib::rom_set)
+# ntdlib's headers that include only the standard library, such as hour_music.h. usf builds none of ntdlib's code.
+if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/externals/ultralib/externals/ntdlib/include/ntdlib/hour_music.h")
+    message(FATAL_ERROR "externals/ultralib/externals/ntdlib is missing. Clone with git clone --recursive, or run "
+                        "git submodule update --init --recursive in a clone.")
+endif()
+target_include_directories(usf_rip PRIVATE externals/ultralib/externals/ntdlib/include)
 target_compile_options(usf_rip PRIVATE ${USF_WARNINGS})
 
 # The player of the front ends: one rate for each track, on xsflib's playback framework.

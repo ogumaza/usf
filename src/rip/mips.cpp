@@ -13,6 +13,7 @@ namespace
 
 // The major opcodes and the SPECIAL group's function codes.
 constexpr uint32_t kOpJ = 0x02;
+constexpr uint32_t kOpJal = 0x03;
 constexpr uint32_t kOpBeq = 0x04;
 constexpr uint32_t kOpBne = 0x05;
 constexpr uint32_t kOpAddiu = 0x09;
@@ -161,6 +162,16 @@ void Assembler::Bne(Register rs, Register rt, uint32_t target)
 
 void Assembler::J(uint32_t target)
 {
+    EmitJump(kOpJ, target);
+}
+
+void Assembler::Jal(uint32_t target)
+{
+    EmitJump(kOpJal, target);
+}
+
+void Assembler::EmitJump(uint32_t op, uint32_t target)
+{
     // A jump keeps the top four bits of the delay slot's address.
     constexpr uint32_t kRegionMask = static_cast<uint32_t>(ultralib::machine::mips::kJumpRegionMask);
     if (((Here() + 4) & kRegionMask) != (target & kRegionMask) || (target & 3) != 0)
@@ -168,7 +179,7 @@ void Assembler::J(uint32_t target)
         throw std::invalid_argument("a jump's target is out of its reach");
     }
 
-    Emit(kOpJ << 26 | ((target >> 2) & ultralib::machine::mips::kJumpIndexMask));
+    Emit(op << 26 | ((target >> 2) & ultralib::machine::mips::kJumpIndexMask));
 }
 
 size_t Assembler::Size() const

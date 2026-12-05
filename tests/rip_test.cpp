@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "ultralib/machine/cpu.h"
 #include "ultralib/machine/save_state.h"
 #include "ultralib/machine/system.h"
 #include "ultralib/testing/test_programs.h"
@@ -40,6 +41,7 @@
 #include "rip/games/tracks.h"
 #include "rip/length.h"
 #include "rip/mips.h"
+#include "rip/player.h"
 #include "rip/snapshot.h"
 #include "rip/trim.h"
 #include "test_mips.h"
@@ -530,6 +532,38 @@ void TrackAddresses()
     CheckLoops(program, {kKseg0 | program.track_jump, mips::kT9, mips::kT7});
 }
 
+// A loop watch with two matches counts a jump only when both registers match. A count register counts only a loop
+// that repeats for ever.
+void WatchMatches()
+{
+    ultralib::machine::System system;
+    ultralib::machine::Cpu& cpu = system.GetCpu();
+    cpu.SetGpr(mips::kA0, 0x8014CFB0);
+    cpu.SetGpr(mips::kA2, 0xFB);
+    cpu.SetGpr(mips::kT0, 0x1FF);
+
+    usf::rip::LoopWatch watch = {.address = 0x800F2B18,
+                                 .match_register = mips::kA2,
+                                 .match_value = 0xFB,
+                                 .second_match_register = mips::kA0,
+                                 .second_match_value = 0x8014CFB0};
+    XSFLIB_CHECK(usf::rip::LoopWatchCounts(watch, cpu));
+
+    watch.second_match_value = 0x8014CCF0;
+    XSFLIB_CHECK(!usf::rip::LoopWatchCounts(watch, cpu));
+
+    watch.second_match_register = -1;
+    XSFLIB_CHECK(usf::rip::LoopWatchCounts(watch, cpu));
+
+    watch.match_value = 0xFA;
+    XSFLIB_CHECK(!usf::rip::LoopWatchCounts(watch, cpu));
+
+    const usf::rip::LoopWatch count = {.address = 0x800F2B18, .count_register = mips::kT0};
+    XSFLIB_CHECK(usf::rip::LoopWatchCounts(count, cpu));
+    cpu.SetGpr(mips::kT0, 0x02);
+    XSFLIB_CHECK(!usf::rip::LoopWatchCounts(count, cpu));
+}
+
 // A queue of three waiting threads at kThreadQueue. The queue ends at kQueueTail.
 constexpr uint32_t kThreadQueue = 0x00190000;
 constexpr uint32_t kThreads[] = {0x00190100, 0x00190200, 0x00190300};
@@ -690,6 +724,7 @@ int main()
                                         LoopWatch();
                                         TrackLoops();
                                         TrackAddresses();
+                                        WatchMatches();
                                         StopThreads();
                                         RunningThread();
                                         RdramSelector();

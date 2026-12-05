@@ -10,6 +10,7 @@
 #include <span>
 #include <vector>
 
+#include "ultralib/machine/cpu.h"
 #include "ultralib/machine/system.h"
 #include "xsflib/sha256.h"
 
@@ -26,6 +27,9 @@ struct LoopEvent
     int track = 0;
     uint32_t target = 0;
 };
+
+// Whether a jump at the watch's address counts as a loop, by the watch's count and match registers in `cpu`.
+bool LoopWatchCounts(const LoopWatch& watch, const ultralib::machine::Cpu& cpu);
 
 struct PlayerOptions
 {

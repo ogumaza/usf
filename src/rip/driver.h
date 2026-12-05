@@ -19,6 +19,7 @@
 #include <optional>
 #include <vector>
 
+#include "rip/mips.h"
 #include "rip/profile.h"
 
 namespace usf::rip
@@ -88,27 +89,73 @@ GameCall MessageDrop(uint32_t recv_mesg, uint32_t queue);
 // A message queue that the driver adds to the clients of a game's retrace manager, for a game whose retrace queues all
 // have threads of their own that wait on them. The manager sends a message to each client at every retrace. The queue
 // has room for one message. It takes 24 bytes at `address`, its message buffer the 4 bytes after it, and the client's
-// record of two words the 8 bytes after that: 36 bytes in all, in RDRAM that the game never uses.
+// record after that, in RDRAM that the game never uses. The record takes two words, or three for NuSystem's form.
 struct RetraceClient
 {
     uint32_t address = 0;
 
     // The game's osCreateMesgQueue, and its function that adds a client to the manager at `manager`. That function
     // takes the manager in a0, the client's record in a1 and the queue in a2. It writes the queue and the next client
-    // into the record, and puts the record at the head of the manager's list.
+    // into the record, and puts the record at the head of the manager's list. With `manager` 0, the function reads the
+    // manager from a global and takes the record in a0 and the queue in a1.
     uint32_t create_queue = 0;
     uint32_t add_client = 0;
     uint32_t manager = 0;
+
+    // Set for NuSystem's nuScAddClient, which has no manager argument. That function takes the client's record in a0,
+    // the queue in a1 and the type of message in a2. The record takes three words: the next client, the queue and the
+    // type. `manager` is then unused.
+    std::optional<uint32_t> message_type;
 };
 
 // The start calls that make the client's queue and add the client. Throws std::invalid_argument for an address outside
 // KSEG0 or one that isn't word-aligned.
 std::vector<GameCall> AddRetraceClient(const RetraceClient& client);
 
+// Makes the driver wait between frames on the client's queue. Appends the calls of AddRetraceClient to the start calls,
+// ends the driver at the queue, and sets the wait call to MessageWait on the queue through the game's osRecvMesg at
+// `recv_mesg`. Call it after the start calls are set: a later assignment drops the client's calls.
+void WaitOnRetraceClient(CallDriverOptions& driver, const RetraceClient& client, uint32_t recv_mesg);
+
+// A message queue beside the one queue that a game's retrace manager sends to, for a game whose manager keeps no list
+// of clients and whose one queue already has a thread that waits on it. A stub takes the place of the manager's call of
+// osSendMesg. It sends the message to the game's queue as the manager would, then to the driver's queue without
+// blocking, and returns the result of the first send. The queue has room for one message. It takes 24 bytes at
+// `address`, its message buffer the 4 bytes after it, and the stub the kRetraceTapStubWords words after that, in RDRAM
+// that the game never uses.
+struct RetraceTap
+{
+    uint32_t address = 0;
+
+    // The game's osCreateMesgQueue and osSendMesg, and the manager's JAL to osSendMesg, which has the queue in a0, the
+    // message in a1 and the flag in a2.
+    uint32_t create_queue = 0;
+    uint32_t send_mesg = 0;
+    uint32_t send_call = 0;
+};
+
+// The words of a retrace tap's stub.
+inline constexpr uint32_t kRetraceTapStubWords = 20;
+
+// The start call that makes the tap's queue. Until the call, the queue's zero words read as a full queue, and a send
+// without blocking returns at once. Throws std::invalid_argument for an address outside KSEG0 or one that isn't
+// word-aligned.
+GameCall MakeRetraceTapQueue(const RetraceTap& tap);
+
+// The stub, and the manager's call redirected to it. Throws std::invalid_argument for an address outside KSEG0 or one
+// that isn't word-aligned.
+std::vector<RdramPatch> RetraceTapPatches(const RetraceTap& tap);
+
 // The driver for `options`. Throws std::invalid_argument for a call with more than four arguments, a shift or a right
 // shift outside 0 to 31, a frame of fewer than one field, a driver's address outside KSEG0, an address that isn't
 // word-aligned, or a driver that runs past its end.
 Driver BuildCallDriver(const CallDriverOptions& options);
+
+// The patch that makes the BEQ rs, rt at `address` branch to itself, for a game's idle loop that comes back to its
+// branch through other instructions, such as a branch forward out of the loop and a jump back. A legacy player skips
+// only a loop that branches to itself. The delay slot must be a nop already. Throws std::invalid_argument for an
+// address outside KSEG0 or one that isn't word-aligned.
+RdramPatch BeqToItself(uint32_t address, mips::Register rs, mips::Register rt);
 
 // The patch that replaces the one word of the driver's code that is `word`. Throws std::logic_error if the code doesn't
 // contain `word` exactly once.

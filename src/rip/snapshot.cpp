@@ -40,6 +40,12 @@ uint32_t ReadWord(ultralib::machine::System& system, uint32_t vaddr)
     return xsflib::LoadBe32(bytes.data());
 }
 
+// The word that `patch` leaves in place of `old`: the bits of `word` that its mask selects, and the rest of `old`.
+uint32_t MaskedWord(uint32_t old, const RdramPatch& patch, uint32_t word)
+{
+    return (old & ~patch.mask) | (word & patch.mask);
+}
+
 void WriteBytes(ultralib::machine::System& system, uint32_t vaddr, std::span<const uint8_t> bytes)
 {
     if (!system.WriteVirtual(ultralib::machine::SignExtend32(vaddr), bytes))
@@ -251,7 +257,13 @@ Snapshot TakeSnapshot(const GameProfile& profile, std::vector<uint8_t> rom, std:
     // The profile's changes, then the driver. The driver takes over the thread that reached the snapshot point.
     for (const RdramPatch& patch : profile.rdram_patches)
     {
-        WriteWords(system, patch.address, patch.words);
+        std::vector<uint32_t> words = patch.words;
+        for (size_t i = 0; i < words.size(); i++)
+        {
+            words[i] = MaskedWord(ReadWord(system, patch.address + static_cast<uint32_t>(4 * i)), patch, words[i]);
+        }
+
+        WriteWords(system, patch.address, words);
     }
     for (uint32_t thread : profile.stop_threads)
     {
@@ -306,7 +318,8 @@ std::vector<uint8_t> TrackState(const Snapshot& snapshot, const Track& track)
 
         for (size_t i = 0; i < patch.words.size(); i++)
         {
-            xsflib::StoreLe32(state.data() + offset + 4 * i, patch.words[i]);
+            uint8_t* word = state.data() + offset + 4 * i;
+            xsflib::StoreLe32(word, MaskedWord(xsflib::LoadLe32(word), patch, patch.words[i]));
         }
     }
 

@@ -19,9 +19,15 @@ sets that `usfrip` makes play in them too, and usf plays the sets that older rip
 `usfrip` has a profile for each of these games. It recognizes an image by its SHA-1. Other releases of these games
 don't rip.
 
+- Akumajou Dracula Mokushiroku (Japan), for its music, and for its sound effects one at a time
+- Akumajou Dracula Mokushiroku Gaiden: Legend of Cornell (Japan), for its music, and for its sound effects one at a time
+- Bokujou Monogatari 2 (Japan, revision 2), for its music, and for its sound effects one at a time
 - Chameleon Twist (USA, revision 1)
 - Chameleon Twist 2 (USA)
 - Cruis'n World (USA)
+- Donald Duck: Goin' Quackers (USA)
+- Doubutsu no Mori (Japan)
+- Fushigi no Dungeon: Fuurai no Shiren 2 (Japan), for its music, and for its sound effects one at a time
 - Gex 64: Enter the Gecko (USA)
 - GoldenEye 007 (USA)
 - Hey You, Pikachu! (USA)
@@ -34,7 +40,11 @@ don't rip.
 - Pokémon Snap (USA)
 - Pokémon Stadium (USA, revision 2)
 - Pokémon Stadium 2 (USA)
+- South Park (USA)
 - Super Mario 64 (USA), for its music, and for its sound effects one at a time
+- Super Robot Spirits (Japan)
+- Super Robot Taisen 64 (Japan)
+- Toy Story 2: Buzz Lightyear to the Rescue! (USA, revision 1)
 - Wave Race 64 (USA, revision 1)
 - Yoshi's Story (USA)
 
@@ -192,8 +202,10 @@ As above, the results go next to the files.
 
 You need Git, CMake 3.20 or later, and C and C++20 compilers. usf builds on xsflib, a library for players and rippers of
 the PSF family, and on ultralib, a library for the Nintendo 64. The repository includes them as submodules in
-`externals/xsflib` and `externals/ultralib`. Clone with `git clone --recursive`, or run `git submodule update --init
---recursive` in a clone. zlib and libFLAC are downloaded and built along with usf when they aren't installed.
+`externals/xsflib` and `externals/ultralib`. `usfrip` also compiles a header of ntdlib, a library for the formats and
+hardware of Nintendo's consoles. ultralib includes ntdlib as a submodule in `externals/ultralib/externals/ntdlib`. Clone
+with `git clone --recursive`, or run `git submodule update --init --recursive` in a clone. zlib and libFLAC are
+downloaded and built along with usf when they aren't installed.
 
 - **Windows:** Visual Studio 2022 or later with the "Desktop development with C++" workload and its "C++ Clang tools for
   Windows" component. The workload includes CMake. The component adds clang-cl. Configure with
@@ -281,7 +293,7 @@ The emulator core's unit tests come from ultralib, and usf's `ctest` runs them w
 n64-systemtest and PeterLemon test ROMs as well, set `ULTRALIB_TEST_ROMS` to the folder that holds them. ultralib's
 README describes that folder.
 
-## Known gaps
+## Known limitations
 
 - The core has no instruction or data caches, and the RDP doesn't draw.
 - Reverse-endian user mode isn't emulated.
@@ -316,12 +328,15 @@ tests/               the CTest suites
 
 ## Credits
 
-USF was developed by HCS.
+- **USF** was developed by HCS.
+- [af](https://github.com/zeldaret/af), by zeldaret
+
+The credits for the code that usf builds on are in the READMEs of its libraries.
 
 ## Licence
 
 usf is under the MIT licence (`LICENSE`). The vector unit of the RSP in the emulator core (in ultralib) is adapted from
 [Iconoclast's RSP](https://github.com/mupen64plus/mupen64plus-rsp-cxd4) (mupen64plus-rsp-cxd4). Iconoclast dedicated
-that code to the public domain under CC0 1.0. `THIRD-PARTY-NOTICES.md` lists the libraries and code that usf uses, and
-what a binary distribution must include. This licence doesn't cover game data. Rips contain the code and sound data of a
-game and are for personal use.
+that code to the public domain under CC0 1.0. `usfrip` contains a header of ntdlib, under the MIT licence.
+`THIRD-PARTY-NOTICES.md` lists the libraries and code that usf uses, and what a binary distribution must include. This
+licence doesn't cover game data. Rips contain the code and sound data of a game and are for personal use.

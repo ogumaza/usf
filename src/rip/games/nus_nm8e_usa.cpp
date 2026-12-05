@@ -102,9 +102,7 @@ GameProfile NusNm8eUsa()
     profile.boot_seconds = 8.0;
 
     // The idle loop's branch, made to branch to itself. The delay slot is a nop already.
-    mips::Assembler idle(kIdleBranch);
-    idle.Beq(mips::kV0, mips::kZero, kIdleBranch);
-    profile.rdram_patches = {{.address = kIdleBranch, .words = {idle.Words().front()}}};
+    profile.rdram_patches = {BeqToItself(kIdleBranch, mips::kV0, mips::kZero)};
 
     CallDriverOptions driver;
     driver.address = kDriverAddress;

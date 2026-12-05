@@ -85,6 +85,21 @@ void TrackPlayer::Fill(uint64_t frames)
     }
 }
 
+bool LoopWatchCounts(const LoopWatch& watch, const ultralib::machine::Cpu& cpu)
+{
+    if (watch.count_register > 0 && (cpu.Gpr(watch.count_register) & kLoopCountMask) != kForeverCount)
+    {
+        return false;
+    }
+    if (watch.match_register > 0 && static_cast<uint32_t>(cpu.Gpr(watch.match_register)) != watch.match_value)
+    {
+        return false;
+    }
+
+    return watch.second_match_register <= 0 ||
+           static_cast<uint32_t>(cpu.Gpr(watch.second_match_register)) == watch.second_match_value;
+}
+
 void TrackPlayer::RunSlice()
 {
     system_.Run(OutputClock::SliceTicks(system_.TicksPerSecond()));
@@ -99,11 +114,7 @@ void TrackPlayer::RunSlice()
             {
                 continue;
             }
-            if (watch.count_register > 0 && (cpu.Gpr(watch.count_register) & kLoopCountMask) != kForeverCount)
-            {
-                continue;
-            }
-            if (watch.match_register > 0 && static_cast<uint32_t>(cpu.Gpr(watch.match_register)) != watch.match_value)
+            if (!LoopWatchCounts(watch, cpu))
             {
                 continue;
             }

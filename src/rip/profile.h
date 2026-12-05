@@ -50,6 +50,9 @@ struct RdramPatch
 {
     uint32_t address = 0; // Word-aligned.
     std::vector<uint32_t> words;
+
+    // The bits of each word that the patch writes. The other bits keep their values.
+    uint32_t mask = 0xFFFFFFFF;
 };
 
 // One track of the set: one mini.
@@ -109,6 +112,11 @@ struct LoopWatch
     // sequence's script.
     int match_register = -1;
     uint32_t match_value = 0;
+
+    // A second register that must contain `second_match_value` at that instruction, or -1. With both, a jump counts
+    // only when both registers match, such as a jump command in one register and a sequence player in another.
+    int second_match_register = -1;
+    uint32_t second_match_value = 0;
 };
 
 // The repeat count of a loop that repeats for ever, in the count register's low byte (LoopWatch::count_register).

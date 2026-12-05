@@ -205,7 +205,6 @@ GameProfile NusNyseUsa()
 
     CallDriverOptions driver;
     driver.address = kDriverAddress;
-    driver.end = kRetraceClient.address;
     driver.start_calls = {
         {.function = kSetMusic, .arguments = {{.track = true, .mask = kMusicMask}}},
         // The stop passes 0 in a1. So do the game's stops at 0x80018FB4 and 0x8001AB04.
@@ -228,13 +227,9 @@ GameProfile NusNyseUsa()
     }
 
     // Between frames the driver waits for two retrace messages on a queue of its own. The idle thread runs meanwhile.
-    for (const GameCall& call : AddRetraceClient(kRetraceClient))
-    {
-        driver.start_calls.push_back(call);
-    }
+    WaitOnRetraceClient(driver, kRetraceClient, kRecvMesg);
 
     driver.frame_calls = {{.function = kSoundFrame}};
-    driver.wait_call = MessageWait(kRecvMesg, kRetraceClient.address);
     driver.fields = 2;
     profile.driver = BuildCallDriver(driver);
 

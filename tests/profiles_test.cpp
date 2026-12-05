@@ -2,7 +2,8 @@
 
 // The game profiles, without their images: every image's sets have names, and no two sets of an image are alike; every
 // set titles its tracks differently; and the drivers of Paper Mario, GoldenEye 007 and Gex 64 make the calls that their
-// tracks require, with the start effects and the track orders that runs of the games' code gave.
+// tracks require, with the start effects and the track orders that runs of the games' code gave. Toy Story 2's tracks
+// start the cases of the game's table of songs that the game's code gives them.
 
 #include "rip/profiles.h"
 
@@ -436,6 +437,22 @@ void Gex64Updates()
     }
 }
 
+// Toy Story 2 (USA, Rev 1): track n starts song n through the game's table of songs, and track 0 starts case 0x16. The
+// table's case for song 0 starts song 0x13.
+void ToyStory2Tracks()
+{
+    constexpr std::size_t kSongs = 22;
+    constexpr uint32_t kFirstSongCase = 0x16;
+    const std::vector<const usf::rip::GameProfile*> found =
+        usf::rip::FindProfiles("486dbb2e6068065a7b354a21089e889de0970ec8");
+    XSFLIB_REQUIRE(found.size() == 1 && found[0]->tracks.size() == kSongs);
+    for (std::size_t i = 0; i < kSongs; i++)
+    {
+        const usf::rip::Track& track = found[0]->tracks[i];
+        XSFLIB_CHECK(track.number == (i == 0 ? kFirstSongCase : static_cast<uint32_t>(i)));
+    }
+}
+
 // Every set titles each of its tracks differently. A title is the song's number, with a version after the first track
 // of a song.
 void TrackTitles()
@@ -462,6 +479,7 @@ int main()
                                         PaperMarioStartEffects();
                                         GoldenEyeSurface2();
                                         Gex64Updates();
+                                        ToyStory2Tracks();
                                         TrackTitles();
                                     });
 }

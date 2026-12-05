@@ -275,7 +275,6 @@ GameProfile NusNzseUsa()
 
     CallDriverOptions driver;
     driver.address = kDriverAddress;
-    driver.end = kRetraceClient.address;
     driver.start_calls = {{.function = kQueueCommand, .arguments = {{.value = kSetStereo}}},
                           {.function = kQueueCommand, .arguments = {{.track = true}}, .track_mask = kDayMask}};
     for (const DayVersion& version : kDayVersions)
@@ -295,13 +294,9 @@ GameProfile NusNzseUsa()
     }
 
     // Between frames the driver waits for three retrace messages on a queue of its own. The idle thread runs meanwhile.
-    for (const GameCall& call : AddRetraceClient(kRetraceClient))
-    {
-        driver.start_calls.push_back(call);
-    }
+    WaitOnRetraceClient(driver, kRetraceClient, kRecvMesg);
 
     driver.frame_calls = {{.function = kAudioUpdate}};
-    driver.wait_call = MessageWait(kRecvMesg, kRetraceClient.address);
     driver.fields = 3;
     profile.driver = BuildCallDriver(driver);
 

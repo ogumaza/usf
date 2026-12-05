@@ -23,11 +23,11 @@
 #include <system_error>
 #include <vector>
 
-#include "seqlib/read_error.h"
-#include "seqlib/wav.h"
+#include "xsflib/binary.h"
 #include "xsflib/files.h"
 #include "xsflib/psf/psf.h"
 #include "xsflib/testing/sets.h"
+#include "xsflib/wav.h"
 
 #include "usf/player.h"
 
@@ -155,17 +155,17 @@ inline bool ReadWavSamples(const std::filesystem::path& path, std::vector<int16_
         return false;
     }
 
-    seqlib::WavContents wav;
+    xsflib::WavContents wav;
     try
     {
-        wav = seqlib::ReadWav(data);
+        wav = xsflib::ReadWav(data);
     }
-    catch (const seqlib::ReadError&)
+    catch (const xsflib::FormatError&)
     {
         return false;
     }
 
-    const std::vector<std::vector<int16_t>>& channels = wav.pcm.channels;
+    const std::vector<std::vector<int16_t>>& channels = wav.channels;
     const size_t frames = channels.front().size();
     samples.resize(frames * channels.size());
     for (size_t frame = 0; frame < frames; frame++)

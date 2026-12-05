@@ -168,7 +168,6 @@ GameProfile NusCzleUsaRev2()
 
     CallDriverOptions driver;
     driver.address = kDriverAddress;
-    driver.end = kRetraceClient.address;
     driver.start_calls = {{.function = kEnableAudio},
                           {.function = kQueueCommand, .arguments = {{.value = kSetStereo}}},
                           {.function = kQueueCommand,
@@ -177,11 +176,7 @@ GameProfile NusCzleUsaRev2()
                            .track_value = kGanonsTower},
                           {.function = kQueueCommand, .arguments = {{.track = true}}}};
     // Between frames the driver waits for three retrace messages on a queue of its own. The idle thread runs meanwhile.
-    for (const GameCall& call : AddRetraceClient(kRetraceClient))
-    {
-        driver.start_calls.push_back(call);
-    }
-    driver.wait_call = MessageWait(kRecvMesg, kRetraceClient.address);
+    WaitOnRetraceClient(driver, kRetraceClient, kRecvMesg);
     // The level call: after the tenth audio update, for no track until a mini's patch turns it on.
     driver.frame_calls = {{.function = kAudioUpdate},
                           {.function = kSetTowerLevel,

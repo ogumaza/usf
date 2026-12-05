@@ -51,7 +51,9 @@ void Encodings()
     code.J(0x80001000);
     code.Beq(mips::kT2, mips::kZero, 0x80001000);
     code.Bne(mips::kT1, mips::kT2, 0x80001010);
+    code.Jal(0x80001000);
     XSFLIB_CHECK(code.Words()[0] == 0x08000400);
+    XSFLIB_CHECK(code.Words()[3] == 0x0C000400); // 000011, the same target field as J
     XSFLIB_CHECK(code.Words()[1] == 0x1140FFFE); // 000100 01010 00000, -2 words from 0x80001008
     XSFLIB_CHECK(code.Words()[2] == 0x152A0001); // 000101 01001 01010, +1 word from 0x8000100C
 
@@ -254,6 +256,102 @@ void RetraceClientCalls()
                  calls[1].arguments[2].value == 0x80003000);
 }
 
+// NuSystem's form takes the client's record, the queue and the type of message, and no manager.
+void NuSystemClientCalls()
+{
+    const usf::rip::RetraceClient client = {
+        .address = 0x80003000, .create_queue = 0x80001100, .add_client = 0x80001200, .message_type = 1};
+
+    const std::vector<usf::rip::GameCall> calls = usf::rip::AddRetraceClient(client);
+
+    XSFLIB_CHECK(calls.size() == 2);
+    XSFLIB_CHECK(calls[0].function == 0x80001100 && calls[0].arguments[0].value == 0x80003000 &&
+                 calls[0].arguments[1].value == 0x80003018 && calls[0].arguments[2].value == 1);
+    XSFLIB_CHECK(calls[1].function == 0x80001200 && calls[1].arguments.size() == 3);
+    XSFLIB_CHECK(calls[1].arguments[0].value == 0x8000301C && calls[1].arguments[1].value == 0x80003000 &&
+                 calls[1].arguments[2].value == 1);
+}
+
+// A function that reads the manager from a global takes the client's record and the queue.
+void GlobalManagerClientCalls()
+{
+    const usf::rip::RetraceClient client = {
+        .address = 0x80003000, .create_queue = 0x80001100, .add_client = 0x80001200};
+
+    const std::vector<usf::rip::GameCall> calls = usf::rip::AddRetraceClient(client);
+
+    XSFLIB_CHECK(calls.size() == 2);
+    XSFLIB_CHECK(calls[1].function == 0x80001200 && calls[1].arguments.size() == 2);
+    XSFLIB_CHECK(calls[1].arguments[0].value == 0x8000301C && calls[1].arguments[1].value == 0x80003000);
+}
+
+// The patch of a BEQ that branches to itself has an offset of -1: BEQ v0, zero is 0x1040FFFF.
+void BranchToItself()
+{
+    const usf::rip::RdramPatch patch = usf::rip::BeqToItself(0x80025D50, mips::kV0, mips::kZero);
+
+    XSFLIB_CHECK(patch.address == 0x80025D50 && patch.words == std::vector<uint32_t>{0x1040FFFF});
+    XSFLIB_CHECK(patch.mask == 0xFFFFFFFF);
+}
+
+// A retrace tap's stub sends the message to the game's queue with the manager's flag, then to the tap's queue without
+// blocking, and returns the result of the first send. The manager's JAL goes to the stub, past the queue and its
+// buffer.
+void RetraceTapStub()
+{
+    // A stand-in for osSendMesg that logs a0 to a2 of each call at kResults + 0x40 and on, counts the calls at
+    // kResults + 0x3C and returns the count.
+    constexpr uint32_t kSend = 0x00020200;
+    constexpr uint32_t kCount = kResults + 0x3C;
+    constexpr uint32_t kLog = kResults + 0x40;
+    const usf::rip::RetraceTap tap = {
+        .address = 0x80028000, .create_queue = 0x80001100, .send_mesg = kKseg0 | kSend, .send_call = 0x80004000};
+    const std::vector<usf::rip::RdramPatch> patches = usf::rip::RetraceTapPatches(tap);
+    const usf::rip::GameCall create = usf::rip::MakeRetraceTapQueue(tap);
+
+    usf::rip::CallDriverOptions options;
+    options.address = kKseg0 | kDriver;
+    options.start_calls = {
+        {.function = patches.at(0).address, .arguments = {{.value = 0x80031000}, {.value = 0x12345678}, {.value = 1}}},
+        {.function = kKseg0 | kStore, .arguments = {{.result = true}}}};
+    const usf::rip::Driver driver = usf::rip::BuildCallDriver(options);
+
+    auto owner = std::make_unique<ultralib::machine::System>(ultralib::testing::LegacyOptions());
+    ultralib::machine::System& system = *owner;
+    system.LoadRom(std::vector<uint8_t>(0x1000, 0));
+    ultralib::testing::WriteProgram(system, driver.address - kKseg0, driver.code);
+    ultralib::testing::WriteProgram(system, patches.at(0).address - kKseg0, patches.at(0).words);
+    ultralib::testing::WriteProgram(system, kStore,
+                                    {mips::Lui(mips::kT0, mips::High(kKseg0 | kResults)),
+                                     mips::Sw(mips::kA0, mips::kT0, 0), mips::Jr(mips::kRa), mips::kNop});
+    ultralib::testing::WriteProgram(
+        system, kSend,
+        {mips::Lui(mips::kT0, mips::High(kKseg0 | kCount)), mips::Lw(mips::kV0, mips::kT0, mips::Low(kCount)),
+         mips::Sll(mips::kT1, mips::kV0, 4), mips::Addu(mips::kT1, mips::kT1, mips::kT0),
+         mips::Sw(mips::kA0, mips::kT1, mips::Low(kLog)), mips::Sw(mips::kA1, mips::kT1, mips::Low(kLog + 4)),
+         mips::Sw(mips::kA2, mips::kT1, mips::Low(kLog + 8)), mips::Addiu(mips::kV0, mips::kV0, 1),
+         mips::Sw(mips::kV0, mips::kT0, mips::Low(kCount)), mips::Jr(mips::kRa), mips::kNop});
+    ultralib::machine::Cpu& cpu = system.GetCpu();
+    cpu.SetCop0(ultralib::machine::kCop0Status, 0);
+    cpu.SetGpr(mips::kSp, 0xFFFFFFFF80300000ull);
+    cpu.SetPc(0xFFFFFFFF00000000ull | driver.address);
+
+    system.RunSeconds(0.1);
+
+    XSFLIB_CHECK(create.function == 0x80001100 && create.arguments.size() == 3);
+    XSFLIB_CHECK(create.arguments[0].value == 0x80028000 && create.arguments[1].value == 0x80028018 &&
+                 create.arguments[2].value == 1);
+    XSFLIB_CHECK(patches.size() == 2 && patches[0].address == 0x8002801C);
+    XSFLIB_CHECK(patches[0].words.size() == usf::rip::kRetraceTapStubWords);
+    XSFLIB_CHECK(patches[1].address == 0x80004000 && patches[1].words == std::vector<uint32_t>{0x0C00A007});
+    XSFLIB_CHECK(system.ReadPhysical32(kCount) == 2);
+    XSFLIB_CHECK(system.ReadPhysical32(kLog) == 0x80031000 && system.ReadPhysical32(kLog + 4) == 0x12345678 &&
+                 system.ReadPhysical32(kLog + 8) == 1);
+    XSFLIB_CHECK(system.ReadPhysical32(kLog + 16) == 0x80028000 && system.ReadPhysical32(kLog + 20) == 0x12345678 &&
+                 system.ReadPhysical32(kLog + 24) == 0);
+    XSFLIB_CHECK(system.ReadPhysical32(kResults) == 1);
+}
+
 // The driver's address must be in KSEG0.
 void DriverOutsideKseg0()
 {
@@ -323,6 +421,10 @@ int main()
                                         DriverWaitCall();
                                         MessageCalls();
                                         RetraceClientCalls();
+                                        NuSystemClientCalls();
+                                        GlobalManagerClientCalls();
+                                        BranchToItself();
+                                        RetraceTapStub();
                                         DriverOutsideKseg0();
                                         TooManyArguments();
                                         DriverEnd();

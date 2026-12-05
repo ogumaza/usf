@@ -73,6 +73,7 @@ public:
     void Beq(Register rs, Register rt, uint32_t target);
     void Bne(Register rs, Register rt, uint32_t target);
     void J(uint32_t target);
+    void Jal(uint32_t target);
 
     // A branch whose target comes later: Beq or Bne emits it with an offset of 0, and SetBranchTarget fills in the
     // offset once the target is known. `index` is the branch's position in Words().
@@ -83,6 +84,9 @@ public:
 
 private:
     uint16_t BranchOffset(uint32_t from, uint32_t target) const;
+
+    // Emits J or JAL, with the opcode `op`.
+    void EmitJump(uint32_t op, uint32_t target);
 
     uint32_t base_;
     std::vector<uint32_t> words_;

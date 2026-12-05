@@ -33,6 +33,11 @@ constexpr uint16_t kFrameSize = 32;
 constexpr uint32_t kMesgNoBlock = 0;
 constexpr uint32_t kMesgBlock = 1;
 
+// The size of libultra's OSMesgQueue, and the one message that the queue of a retrace client or a retrace tap has room
+// for.
+constexpr uint32_t kQueueSize = 24;
+constexpr uint32_t kQueueMessages = 1;
+
 void CheckAddress(uint32_t address, const char* what)
 {
     if (address < ultralib::machine::kKseg0 || address >= ultralib::machine::kKseg1 || (address & 3) != 0)
@@ -144,6 +149,13 @@ void EmitCall(Assembler& code, const GameCall& call, bool in_frame)
     }
 }
 
+// Puts `address` in `rd` with two instructions, whatever its value, for code of a fixed length.
+void EmitAddress(Assembler& code, mips::Register rd, uint32_t address)
+{
+    code.Emit(mips::Lui(rd, mips::High(address)));
+    code.Emit(mips::Addiu(rd, rd, mips::Low(address)));
+}
+
 // Waits until VI_CURRENT falls back: the start of the next field.
 void EmitFieldWait(Assembler& code)
 {
@@ -251,18 +263,90 @@ GameCall MessageDrop(uint32_t recv_mesg, uint32_t queue)
 
 std::vector<GameCall> AddRetraceClient(const RetraceClient& client)
 {
-    // The queue's size in libultra's OSMesgQueue, and its one message.
-    constexpr uint32_t kQueueSize = 24;
-    constexpr uint32_t kMessages = 1;
-
     CheckAddress(client.address, "a retrace client");
     const uint32_t buffer = client.address + kQueueSize;
-    const uint32_t record = buffer + 4 * kMessages;
+    const uint32_t record = buffer + 4 * kQueueMessages;
 
-    return {{.function = client.create_queue,
-             .arguments = {{.value = client.address}, {.value = buffer}, {.value = kMessages}}},
+    const GameCall create = {.function = client.create_queue,
+                             .arguments = {{.value = client.address}, {.value = buffer}, {.value = kQueueMessages}}};
+    if (client.message_type)
+    {
+        return {create,
+                {.function = client.add_client,
+                 .arguments = {{.value = record}, {.value = client.address}, {.value = *client.message_type}}}};
+    }
+    if (client.manager == 0)
+    {
+        return {create, {.function = client.add_client, .arguments = {{.value = record}, {.value = client.address}}}};
+    }
+
+    return {create,
             {.function = client.add_client,
              .arguments = {{.value = client.manager}, {.value = record}, {.value = client.address}}}};
+}
+
+void WaitOnRetraceClient(CallDriverOptions& driver, const RetraceClient& client, uint32_t recv_mesg)
+{
+    const std::vector<GameCall> calls = AddRetraceClient(client);
+    driver.start_calls.insert(driver.start_calls.end(), calls.begin(), calls.end());
+    driver.end = client.address;
+    driver.wait_call = MessageWait(recv_mesg, client.address);
+}
+
+GameCall MakeRetraceTapQueue(const RetraceTap& tap)
+{
+    CheckAddress(tap.address, "a retrace tap");
+
+    return {.function = tap.create_queue,
+            .arguments = {{.value = tap.address}, {.value = tap.address + kQueueSize}, {.value = kQueueMessages}}};
+}
+
+std::vector<RdramPatch> RetraceTapPatches(const RetraceTap& tap)
+{
+    CheckAddress(tap.address, "a retrace tap");
+    CheckAddress(tap.send_call, "a retrace tap's call");
+
+    // The stub's frame keeps the return address, the message and the result of the first send.
+    constexpr uint16_t kSavedRa = 28;
+    constexpr uint16_t kSavedMessage = 24;
+    constexpr uint16_t kSavedResult = 20;
+
+    const uint32_t stub = tap.address + kQueueSize + 4 * kQueueMessages;
+    Assembler code(stub);
+    code.Emit(mips::Addiu(mips::kSp, mips::kSp, static_cast<uint16_t>(-kFrameSize)));
+    code.Emit(mips::Sw(mips::kRa, mips::kSp, kSavedRa));
+    code.Emit(mips::Sw(mips::kA1, mips::kSp, kSavedMessage));
+    EmitAddress(code, mips::kT9, tap.send_mesg);
+    code.Emit(mips::Jalr(mips::kRa, mips::kT9));
+    code.Emit(mips::kNop);
+    code.Emit(mips::Sw(mips::kV0, mips::kSp, kSavedResult));
+    EmitAddress(code, mips::kA0, tap.address);
+    code.Emit(mips::Lw(mips::kA1, mips::kSp, kSavedMessage));
+    code.Emit(mips::Or(mips::kA2, mips::kZero, mips::kZero));
+    EmitAddress(code, mips::kT9, tap.send_mesg);
+    code.Emit(mips::Jalr(mips::kRa, mips::kT9));
+    code.Emit(mips::kNop);
+    code.Emit(mips::Lw(mips::kV0, mips::kSp, kSavedResult));
+    code.Emit(mips::Lw(mips::kRa, mips::kSp, kSavedRa));
+    code.Emit(mips::Jr(mips::kRa));
+    code.Emit(mips::Addiu(mips::kSp, mips::kSp, kFrameSize));
+    if (code.Size() != kRetraceTapStubWords)
+    {
+        throw std::logic_error("a retrace tap's stub has the wrong length");
+    }
+
+    Assembler call(tap.send_call);
+    call.Jal(stub);
+
+    return {{.address = stub, .words = code.Words()}, {.address = tap.send_call, .words = call.Words()}};
+}
+
+RdramPatch BeqToItself(uint32_t address, mips::Register rs, mips::Register rt)
+{
+    CheckAddress(address, "a branch to itself");
+    mips::Assembler branch(address);
+    branch.Beq(rs, rt, address);
+    return {.address = address, .words = {branch.Words().front()}};
 }
 
 RdramPatch DriverWordPatch(const Driver& driver, uint32_t word, uint32_t replacement)
