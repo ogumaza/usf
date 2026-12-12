@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.20)
-project(usf VERSION 1.4.0 LANGUAGES C CXX)
+project(usf VERSION 1.4.1 LANGUAGES C CXX)
 
 # xsflib is a library for players and rippers of the PSF family. It's a submodule. XsflibProject.cmake in xsflib sets
 # what a project built on xsflib starts with: C++20, a release build by default, the static C runtime, the options that

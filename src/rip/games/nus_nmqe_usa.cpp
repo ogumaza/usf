@@ -63,6 +63,7 @@
 #include <string>
 #include <vector>
 
+#include "ultralib/n64/paper_mario_effects.h"
 #include "xsflib/bytes.h"
 
 #include "rip/driver.h"
@@ -163,77 +164,13 @@ constexpr Change kChanges[] = {
 
 // A bus's effect changes only through a song's commands, and nothing resets it between songs. A song that sets no
 // effect keeps the effect of the song before it. At the snapshot the bus has no effect, and with none it mixes its send
-// straight into the output. Such a song would play too loud and without reverb. This word in the sound globals requests
-// an effect for the first bus, the same request as a song's command. The audio engine then applies it.
-constexpr uint32_t kEffectRequest = 0x801D57E0;
-constexpr uint32_t kEffectRequested = 0x00010000;
-constexpr int kEffectShift = 24;
-
-struct StartEffect
-{
-    uint32_t number;
-    uint32_t effect;
-};
-
-// These versions set no effect at their start. Where the game starts a version after more than one song, or never
-// starts it, the effect here is a choice.
-// - Normal Battle keeps the effect of the field song that played before the battle. The function at 0x8014AEF8 pushes
-//   the field song and starts the battle song. The battle song sets no effect. Of the game's areas with enemies, 6.5
-//   play the battle after effect 1, the small room. Another 6.5 play it after effect 5, the echo, and 5 after effect 2
-//   or 10, the big room. An area with two field songs counts half for each. The game's first battles come after effect
-//   1, on the roads around Goomba Village and Koopa Village. The versions therefore start with effect 1.
-//   kEffectGroups adds tracks for the other effects.
-// - Every change of song or version is a fresh start: the function at 0x8014A548 stops the playing song, then loads and
-//   starts the requested one. Only a request for the playing song and version leaves the song as it is (0x8014A7E0). A
-//   version that sets no effect at its start therefore keeps the effect of the song that played before it.
-// - The scripts start the first version of Raphael Raven at 0xB805F8 and 0xB80674 in the tree, at 0xB83860 when a save
-//   in the tree loads, and at 0xB85C3C outside the tree. The game first starts it after Deep Jungle. Deep Jungle's song
-//   sets effect 2. kEffectGroups adds tracks for the other states.
-// - Four versions set their effect in a later phrase: 0x70, 0x79, 0x83 and 0x91. Three of them start after one song
-//   only, and they start with that song's effect. The script at 0xAB426C starts version 2 of 0x70 after the script at
-//   0xAB3320 starts song 0x78. Song 0x78 sets effect 10. The script at 0xD02568 starts version 1 of 0x79 in Shiver
-//   City. Shiver City's song, 0x38, sets effect 10. The version sets effect 1 at 26 s. The script at 0x92D8EC starts
-//   version 2 of 0x83 after Dry Dry Desert. Dry Dry Desert's song, 0x17, sets effect 1. The version sets effect 5 at
-//   14 s.
-// - No code starts the other versions in this table. They start with the effect of the song's first version.
-constexpr StartEffect kStartEffects[] = {
-    {Number(0x01, 2), 1},  {Number(0x02, 1), 1},  {Number(0x02, 2), 1},  {Number(0x02, 3), 1},  {Number(0x02, 4), 1},
-    {Number(0x05, 3), 5},  {Number(0x0E, 2), 10}, {Number(0x14, 3), 5},  {Number(0x19, 2), 2},  {Number(0x1B, 3), 2},
-    {Number(0x1C, 2), 10}, {Number(0x1E, 3), 5},  {Number(0x24, 2), 1},  {Number(0x25, 2), 2},  {Number(0x28, 1), 2},
-    {Number(0x28, 3), 2},  {Number(0x2A, 2), 2},  {Number(0x2C, 2), 10}, {Number(0x37, 2), 5},  {Number(0x39, 2), 10},
-    {Number(0x3F, 3), 1},  {Number(0x48, 2), 1},  {Number(0x49, 2), 1},  {Number(0x50, 2), 10}, {Number(0x56, 2), 10},
-    {Number(0x57, 2), 5},  {Number(0x5A, 2), 5},  {Number(0x5B, 3), 1},  {Number(0x60, 2), 1},  {Number(0x66, 3), 5},
-    {Number(0x67, 2), 5},  {Number(0x6D, 3), 5},  {Number(0x6E, 2), 10}, {Number(0x70, 2), 10}, {Number(0x79, 1), 10},
-    {Number(0x7A, 2), 10}, {Number(0x7D, 2), 1},  {Number(0x7F, 2), 10}, {Number(0x80, 2), 1},  {Number(0x83, 2), 1},
-    {Number(0x91, 2), 5},  {Number(0x96, 3), 10},
-};
-
-// One more group of tracks for a song that the game plays after more than one effect, in many areas each. The group has
-// a track for each of the song's first `versions` versions. Each track starts with `effect`.
-struct EffectGroup
-{
-    uint32_t song;
-    uint32_t versions;
-    uint32_t effect;
-};
-
-// The encounter code at 0x8004166C to 0x800416BC starts versions 1 to 3 of Normal Battle, by who strikes first.
-// Effect 5 is the echo, and effect 2 the big room. The groups after those two come from Raphael Raven's states:
-// - Raphael Raven follows Yoshi's Village (song 0x26, with effect 1) when the player comes from the village while
-//   Raphael waits for Mario. It follows the file select's song (0x69, with effect 3, the chorus) when a save in the
-//   tree loads.
-// - After a battle, the function at 0x8014AE6C restores the field song and requests the effects that the song has
-//   set. A song that has set none requests effect 0, no effect. Raphael Raven then plays on with no effect after a
-//   battle outside the tree, in the map whose script at 0xB85C3C starts the song. The next battle there starts Normal
-//   Battle with no effect.
-// - Raphael Raven keeps playing outside the tree while Raphael waits for Mario. A battle there after a save in the
-//   tree loads starts Normal Battle with effect 3.
-constexpr uint32_t kNoEffect = 0;
-constexpr EffectGroup kEffectGroups[] = {{0x02, 3, 5}, {0x02, 3, 2}, {0x02, 3, kNoEffect}, {0x02, 3, 3},
-                                         {0x28, 1, 1}, {0x28, 1, 3}, {0x28, 1, kNoEffect}};
-
-// The number of an effect group's track contains the effect above the change, or kNoEffectNumber for no effect. The
-// driver's calls ignore it. It keeps the numbers of a song's tracks distinct.
+// straight into the output. Such a song would play too loud and without reverb. Its track therefore writes the engine's
+// request for the effect that the song starts with in the game (ultralib/n64/paper_mario_effects.h). The audio engine
+// then applies it.
+//
+// Each of ultralib::n64::kPaperMarioOtherStarts adds a group of tracks. The number of such a track contains the effect
+// above the change, or kNoEffectNumber for no effect. The driver's calls ignore it. It keeps the numbers of a song's
+// tracks distinct.
 constexpr int kGroupShift = 24;
 constexpr uint32_t kNoEffectNumber = 0x80;
 
@@ -272,7 +209,8 @@ constexpr Song kSongs[] = {
 // The request word that starts a track with `effect`.
 RdramPatch EffectPatch(uint32_t effect)
 {
-    return {.address = kEffectRequest, .words = {(effect << kEffectShift) | kEffectRequested}};
+    return {.address = ultralib::n64::kPaperMarioEffectRequest,
+            .words = {(effect << ultralib::n64::kPaperMarioEffectShift) | ultralib::n64::kPaperMarioEffectRequested}};
 }
 
 // Adds a track for each version of `song`, with the effect that the version starts with.
@@ -289,9 +227,9 @@ void AddVersionTracks(const Song& song, std::vector<Track>& tracks)
 
         track.name = NumberTitle("Song", song.number, TitleBase::kHex);
 
-        for (const StartEffect& effect : kStartEffects)
+        for (const ultralib::n64::PaperMarioStartEffect& effect : ultralib::n64::kPaperMarioStartEffects)
         {
-            if (effect.number == track.number)
+            if (Number(effect.song, effect.version + 1U) == track.number)
             {
                 track.rdram_patches.push_back(EffectPatch(effect.effect));
             }
@@ -305,10 +243,10 @@ void AddVersionTracks(const Song& song, std::vector<Track>& tracks)
     }
 }
 
-// Adds a track for each version of each effect group of `song`.
+// Adds a track for each version of each other start of `song`.
 void AddEffectTracks(const Song& song, std::vector<Track>& tracks)
 {
-    for (const EffectGroup& group : kEffectGroups)
+    for (const ultralib::n64::PaperMarioOtherStart& group : ultralib::n64::kPaperMarioOtherStarts)
     {
         if (group.song != song.number)
         {
@@ -318,7 +256,8 @@ void AddEffectTracks(const Song& song, std::vector<Track>& tracks)
         for (uint32_t version = 1; version <= group.versions; version++)
         {
             Track track;
-            const uint32_t group_number = group.effect == kNoEffect ? kNoEffectNumber : group.effect;
+            const uint32_t group_number =
+                group.effect == ultralib::n64::kPaperMarioNoEffect ? kNoEffectNumber : group.effect;
             track.number = (group_number << kGroupShift) | Number(song.number, version);
             track.name = NumberTitle("Song", song.number, TitleBase::kHex);
             track.rdram_patches.push_back(EffectPatch(group.effect));

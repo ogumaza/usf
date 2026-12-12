@@ -8,6 +8,7 @@
 #include "rip/profiles.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -17,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "ultralib/n64/wave_race_64_pieces.h"
 #include "xsflib/testing/check.h"
 
 #include "rip/mips.h"
@@ -357,6 +359,122 @@ std::vector<uint32_t> CalledFunctions(const std::vector<uint32_t>& code, const s
     return called;
 }
 
+// Wave Race 64 (USA, Rev 1): 127 tracks with different numbers. The driver calls osAiSetFrequency with the courses'
+// rate only for a track with bit 30 set, and sets the session only for a track with bit 31 set. Bits 8 to 15 give the
+// track's session. Only the tracks of the courses' sessions, 1 to 9, set bit 30. The menus' tracks, in session 0, set
+// neither bit. The frequency call comes before the session set. The course music's function, 0x800C1540, takes the
+// sequence, the fade-in and the variation from the track number. The race start calls it with fade-in 0 and variation
+// 0 (0x800BF520), and the restart after 0x1A with fade-in 120 and variation 1 (0x800BF67C). Each of 0x07 to 0x0E has
+// a track for each call.
+void WaveRace64Tracks()
+{
+    constexpr uint32_t kSetAiFrequency = 0x800CA5A0;
+    constexpr uint32_t kSetSession = 0x800C1714;
+    constexpr uint32_t kStartCourseMusic = 0x800C1540;
+    constexpr uint32_t kSetsSession = 0x80000000;
+    constexpr uint32_t kSetsCourseRate = 0x40000000;
+    constexpr uint32_t kCourseRate = 26900;
+    constexpr int kSessionShift = 8;
+    constexpr int kFadeShift = 16;
+    constexpr uint32_t kStartMask = 0x03000000;
+    constexpr uint32_t kCourseMusicStart = 0x01000000;
+    constexpr int kVariationShift = 26;
+    constexpr uint32_t kVariationMask = 0xF;
+    constexpr size_t kTracks = 127;
+
+    const std::vector<const usf::rip::GameProfile*> found =
+        usf::rip::FindProfiles("508dfc2d4caa42b6f6de5263d0aed5e44ac7966a");
+    XSFLIB_REQUIRE(found.size() == 1 && found[0]->driver);
+
+    const std::vector<usf::rip::Track>& tracks = found[0]->tracks;
+    XSFLIB_CHECK(tracks.size() == kTracks);
+    std::set<uint32_t> numbers;
+    std::set<std::pair<uint32_t, uint32_t>> course_starts;
+    for (const usf::rip::Track& track : tracks)
+    {
+        numbers.insert(track.number);
+        const uint32_t session = (track.number >> kSessionShift) & 0xFF;
+        const bool course = session >= 1 && session <= 9;
+        XSFLIB_CHECK(((track.number & kSetsCourseRate) != 0) == course);
+        XSFLIB_CHECK(((track.number & kSetsSession) != 0) == (session != 0));
+
+        const uint32_t sequence = track.number & 0xFF;
+        if ((track.number & kStartMask) == kCourseMusicStart && sequence >= 0x07 && sequence <= 0x0E)
+        {
+            const uint32_t fade = (track.number >> kFadeShift) & 0xFF;
+            const uint32_t variation = (track.number >> kVariationShift) & kVariationMask;
+            course_starts.insert({sequence << 16 | fade, variation});
+        }
+    }
+
+    XSFLIB_CHECK(numbers.size() == tracks.size());
+
+    for (uint32_t sequence = 0x07; sequence <= 0x0E; sequence++)
+    {
+        XSFLIB_CHECK(course_starts.contains({sequence << 16, 0}));
+        XSFLIB_CHECK(course_starts.contains({sequence << 16 | 120, 1}));
+    }
+
+    XSFLIB_CHECK(course_starts.size() == 16);
+
+    // The frequency call takes the courses' rate. The session set takes the session, bits 8 to 15 of the track number.
+    // The course music's function takes the sequence, the fade-in and the variation.
+    mips::Assembler rate_argument(0);
+    rate_argument.LoadImmediate(kA0, kCourseRate);
+    mips::Assembler session_argument(0);
+    session_argument.Emit(mips::Srl(kA0, kS0, kSessionShift));
+    session_argument.Emit(mips::Andi(kA0, kA0, 0xFF));
+    session_argument.Emit(mips::Sll(kA0, kA0, 0));
+    mips::Assembler start_arguments(0);
+    start_arguments.Emit(mips::Srl(kA0, kS0, 0));
+    start_arguments.Emit(mips::Andi(kA0, kA0, 0xFF));
+    start_arguments.Emit(mips::Sll(kA0, kA0, 0));
+    start_arguments.Emit(mips::Srl(mips::kA1, kS0, kFadeShift));
+    start_arguments.Emit(mips::Andi(mips::kA1, mips::kA1, 0xFF));
+    start_arguments.Emit(mips::Sll(mips::kA1, mips::kA1, 0));
+    start_arguments.Emit(mips::Srl(mips::kA2, kS0, kVariationShift));
+    start_arguments.Emit(mips::Andi(mips::kA2, mips::kA2, kVariationMask));
+    start_arguments.Emit(mips::Sll(mips::kA2, mips::kA2, 0));
+    const std::vector<uint32_t>& code = found[0]->driver->code;
+    XSFLIB_CHECK(CallsForMaskedTracks(code, kSetsCourseRate, kSetsCourseRate, rate_argument, kSetAiFrequency));
+    XSFLIB_CHECK(CallsForMaskedTracks(code, kSetsSession, kSetsSession, session_argument, kSetSession));
+    XSFLIB_CHECK(CallsForMaskedTracks(code, kStartMask, kCourseMusicStart, start_arguments, kStartCourseMusic));
+    XSFLIB_CHECK(CalledFunctions(code, {kSetAiFrequency, kSetSession}) ==
+                 std::vector<uint32_t>({kSetAiFrequency, kSetSession}));
+}
+
+// Wave Race 64 (USA, Rev 1): the fields of each track number give a piece of ultralib's pieces header: the sequence in
+// bits 0 to 7, the fade-in in bits 16 to 23, the start function by its index in bits 24 and 25 and the course music's
+// variation in bits 26 to 29. A value too large for its field would spill into the next and give a piece that the
+// header doesn't have.
+void WaveRace64TrackFields()
+{
+    namespace wave_race_64 = ultralib::n64::wave_race_64;
+    constexpr uint32_t kStarts[] = {wave_race_64::kStartOnPlayer1, wave_race_64::kStartCourseMusic,
+                                    wave_race_64::kStartOnPlayer2, wave_race_64::kStartOnPlayer3};
+
+    std::set<std::array<uint32_t, 4>> expected;
+    for (const wave_race_64::Piece& piece : wave_race_64::kPieces)
+    {
+        const bool stores = piece.start == wave_race_64::kStartCourseMusic;
+        const uint32_t variation = stores ? static_cast<uint32_t>(piece.variation) : 0;
+        expected.insert({piece.sequence, piece.fade, piece.start, variation});
+    }
+
+    const std::vector<const usf::rip::GameProfile*> found =
+        usf::rip::FindProfiles("508dfc2d4caa42b6f6de5263d0aed5e44ac7966a");
+    XSFLIB_REQUIRE(found.size() == 1);
+
+    std::set<std::array<uint32_t, 4>> decoded;
+    for (const usf::rip::Track& track : found[0]->tracks)
+    {
+        const uint32_t start = kStarts[(track.number >> 24) & 3];
+        decoded.insert({track.number & 0xFF, (track.number >> 16) & 0xFF, start, (track.number >> 26) & 0xF});
+    }
+
+    XSFLIB_CHECK(decoded == expected);
+}
+
 // Gex 64 (USA): the driver makes the music update with interrupts off, in the frames of a level's song and in the
 // first four frames of a short song. It makes the load with interrupts off only for the track of song 8 of looney69,
 // whose song starts in the load. Each restore sets the interrupt enable bit again. In usf's core, the audio thread's
@@ -478,6 +596,8 @@ int main()
                                         ToadTownTracks();
                                         PaperMarioStartEffects();
                                         GoldenEyeSurface2();
+                                        WaveRace64Tracks();
+                                        WaveRace64TrackFields();
                                         Gex64Updates();
                                         ToyStory2Tracks();
                                         TrackTitles();

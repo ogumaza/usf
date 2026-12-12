@@ -38,6 +38,8 @@
 
 #include <vector>
 
+#include "ultralib/n64/super_mario_64_pieces.h"
+
 #include "rip/driver.h"
 #include "rip/games/games.h"
 #include "rip/games/tracks.h"
@@ -71,7 +73,6 @@ constexpr uint32_t kMarioY = 0x8033B1B0;
 constexpr uint32_t kDriverAddress = 0x803FF000;
 
 constexpr uint16_t kSequenceMask = 0xFF;
-constexpr uint32_t kVariation = 0x80;
 constexpr int kSetupShift = 8;
 constexpr uint16_t kSetupMask = 0x7;
 constexpr uint32_t kReset = 1u << 11;
@@ -81,101 +82,11 @@ constexpr int kVolumeShift = 16;
 constexpr uint16_t kVolumeMask = 0xFF;
 constexpr int kVariantShift = 24;
 
-// The levels with rules, and the floats 100.0 and -300.0 for Mario's height.
-constexpr uint32_t kLevelBigBoosHaunt = 4;
-constexpr uint32_t kLevelHazyMazeCave = 7;
-constexpr uint32_t kLevelWetDryWorld = 11;
-constexpr uint32_t kLevelDireDireDocks = 23;
-constexpr uint32_t kHeight100 = 0x42C80000;
-constexpr uint32_t kHeightMinus300 = 0xC3960000;
-
-// A place in a level: the level, the area, the room and Mario's height. 0 leaves the snapshot's value.
-struct Place
-{
-    uint32_t level = 0;
-    uint32_t area = 0;
-    uint32_t room = 0;
-    uint32_t height = 0;
-};
-
-struct Piece
-{
-    uint32_t sequence; // With the variation in bit 7.
-    uint32_t setup;    // The audio set-up of the sound reset, 0 for the snapshot's.
-    bool player1;
-    uint32_t volume;  // Player 1's volume, or 0 for the sequence's.
-    uint32_t variant; // Tells apart the tracks of one sequence.
-    Place place;
-};
-
-// Each mini that requires the levels' rules puts Mario in one place. The place picks its arrangement. At the snapshot,
-// Mario is at (0, 0, 0) in area 1 and room 0, and the level is 1. Level 1 has no rules. The rules and the places:
-// - Dire, Dire Docks (level 23). In area 1 with x under -800, or with y of -2000 or more and x under 470, channels 0,
-//   1, 6, 9, 10 and 11 fade out. In area 2 with y of 100 or more, every channel plays. Anywhere else, channels 6, 9, 10
-//   and 11 fade out. The minis use area 1 at (0, 0, 0), area 2 at (0, 0, 0) and area 2 at a height of 100. Jolly Roger
-//   Bay's rules pick the same three arrangements with the same set-up. They make no other tracks.
-// - Big Boo's Haunt (level 4). In rooms 10 and 13, channels 4 to 6 fade out. Elsewhere every channel plays. The minis
-//   use room 0 and room 13.
-// - Hazy Maze Cave (level 7). Channel 3 fades out where x is 0 or more and y is under -203, and where x is under 0 and
-//   y is under -2400. Channel 8 fades out elsewhere. The minis use (0, 0, 0) and a height of -300.
-// - Wet-Dry World (level 11). Channel 3 fades out in area 2, and in area 1 below a height of -670. Channel 8 fades out
-//   elsewhere. The minis use area 1 at (0, 0, 0) and area 2.
-// The other levels that play sequence 0x0C have no rules, and every channel plays there: the Shifting Sand Land
-// pyramid, the igloo of Snowman's Land, Tiny-Huge Island's inside and the Cavern of the Metal Cap.
-//
-// The set-ups follow the levels' scripts. The jingles and the cap and event music play in the set-up of whatever level
-// the player is in. Those tracks use set-up 0, the set-up of most levels, unless they play in one place only. Set-ups 5
-// and 6 have the reverbs of 0 and 1. 0 and 1 therefore also stand for the levels with set-ups 5 and 6.
-
-// clang-format off
-const Piece kPieces[] = {
-    {0x01, 0, true,  0,  0, {}},
-    {0x02, 0, false, 0,  0, {}},
-    {0x02 | kVariation, 0, false, 0, 0, {}}, // With the variation, after a game over.
-    {0x03, 0, false, 0,  0, {}},
-    {0x04, 1, false, 0,  0, {}},
-    {0x05, 3, false, 0,  0, {.level = kLevelDireDireDocks, .area = 1}}, // Without channels 0, 1, 6, 9, 10 and 11.
-    {0x05, 3, false, 0,  1, {.level = kLevelDireDireDocks, .area = 2}}, // Without channels 6, 9, 10 and 11.
-    {0x05, 3, false, 0,  2, {.level = kLevelDireDireDocks, .area = 2, .height = kHeight100}}, // All channels.
-    {0x05 | kVariation, 3, false, 0, 0, {}}, // With the variation, in the Secret Aquarium.
-    {0x06, 0, false, 0,  0, {}},
-    {0x06, 4, false, 0,  1, {}}, // Inside the volcano.
-    {0x07, 2, false, 0,  0, {}},
-    {0x08, 0, false, 0,  0, {}},
-    {0x09, 1, false, 0,  0, {}},
-    {0x09, 0, false, 0,  1, {}}, // In Rainbow Ride and three secret courses.
-    {0x0A, 6, false, 0,  0, {.level = kLevelBigBoosHaunt}}, // Indoors.
-    {0x0A, 6, false, 0,  1, {.level = kLevelBigBoosHaunt, .room = 13}}, // Outdoors.
-    {0x0B, 0, true,  0,  0, {}},
-    {0x0C, 4, false, 0,  0, {}}, // All channels.
-    {0x0C, 4, false, 0,  1, {.level = kLevelHazyMazeCave}}, // Without channel 8.
-    {0x0C, 4, false, 0,  2, {.level = kLevelHazyMazeCave, .height = kHeightMinus300}}, // Without channel 3.
-    {0x0C, 3, false, 0,  3, {.level = kLevelWetDryWorld, .area = 1}}, // Without channel 8, in Wet-Dry World.
-    {0x0C, 3, false, 0,  4, {.level = kLevelWetDryWorld, .area = 2}}, // Without channel 3, in Wet-Dry World.
-    {0x0D, 0, false, 0,  0, {}},
-    {0x0E, 0, false, 0,  0, {}},
-    {0x0F, 0, false, 0,  0, {}},
-    {0x10, 0, true,  0,  0, {}},
-    {0x11, 0, false, 0,  0, {}},
-    {0x12, 0, true,  0,  0, {}},
-    {0x13, 6, true,  78, 0, {}},
-    {0x14, 0, true,  0,  0, {}},
-    {0x15, 0, true,  0,  0, {}},
-    {0x16, 0, false, 0,  0, {}},
-    {0x17, 2, true,  0,  0, {}},
-    {0x18, 1, true,  0,  0, {}},
-    {0x19, 2, false, 0,  0, {}},
-    {0x1A, 7, false, 0,  0, {}},
-    {0x1B, 0, true,  0,  0, {}},
-    {0x1C, 1, true,  0,  0, {}},
-    {0x1D, 0, false, 0,  0, {}},
-    {0x1E, 0, false, 0,  0, {}},
-    {0x1F, 2, false, 0,  0, {}},
-    {0x20, 0, false, 0,  0, {}},
-    {0x21, 0, false, 0,  0, {}},
-    {0x22, 0, false, 0,  0, {}},
-};
-// clang-format on
+// The pieces and the places of the levels with rules are in ultralib, which the conversion of the music shares.
+using ultralib::n64::super_mario_64::kPieces;
+using ultralib::n64::super_mario_64::kVariation;
+using ultralib::n64::super_mario_64::Piece;
+using ultralib::n64::super_mario_64::Place;
 
 uint32_t TrackNumber(const Piece& piece)
 {
