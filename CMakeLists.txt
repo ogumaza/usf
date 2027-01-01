@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.20)
-project(usf VERSION 1.4.1 LANGUAGES C CXX)
+project(usf VERSION 1.4.2 LANGUAGES C CXX)
 
 # xsflib is a library for players and rippers of the PSF family. It's a submodule. XsflibProject.cmake in xsflib sets
 # what a project built on xsflib starts with: C++20, a release build by default, the static C runtime, the options that
@@ -122,6 +122,8 @@ add_library(usf_rip STATIC
     src/rip/profile.h
     src/rip/profiles.cpp
     src/rip/profiles.h
+    src/rip/progress.cpp
+    src/rip/progress.h
     src/rip/rip.cpp
     src/rip/rip.h
     src/rip/snapshot.cpp
@@ -194,6 +196,7 @@ if (USF_TESTS)
     xsflib_add_project_test(usf fast_path usf_rip)
     xsflib_add_project_test(usf usf_file usf_write)
     xsflib_add_project_test(usf mips usf_rip)
+    xsflib_add_project_test(usf progress usf_rip)
     xsflib_add_project_test(usf rip usf_rip)
     xsflib_add_project_test(usf rip_timing usf_rip)
     xsflib_add_project_test(usf player usf_rip)

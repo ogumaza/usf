@@ -23,7 +23,8 @@
 #include "ultralib/machine/constants.h"
 #include "ultralib/machine/rom_set.h"
 #include "ultralib/machine/system.h"
-#include "xsflib/cli/parallel.h"
+#include "xsflib/cli/length_analysis.h"
+#include "xsflib/cli/progress_ticker.h"
 #include "xsflib/cli/rip.h"
 #include "xsflib/files.h"
 #include "xsflib/rip/file_names.h"
@@ -33,6 +34,7 @@
 #include "xsflib/sha1.h"
 
 #include "rip/profiles.h"
+#include "rip/progress.h"
 #include "rip/rip.h"
 #include "rip/snapshot.h"
 #include "rip/trim.h"
@@ -201,12 +203,32 @@ void WarnAboutRuns(const std::vector<Job>& jobs, const Options& o)
     }
 }
 
-// Writes the library and the minis of `set` into `out_dir`, and adds the path of each mini to `mini_paths`. The game
-// tag is `game`. It also names the library. Returns 1 if a file can't be written, or 0.
-int WriteSet(const GameProfile& profile, const usf::rip::SetSections& set, const std::vector<Job>& jobs,
+// Builds the set of `jobs`, whose tracks ran from `snapshot`. Writes its library and its minis into `out_dir`, and adds
+// the path of each mini to `mini_paths`. The game tag is `game`. It also names the library. Returns 1 if the folder or
+// a file can't be written, or 0.
+int WriteSet(const GameProfile& profile, const usf::rip::Snapshot& snapshot, const std::vector<Job>& jobs,
              const std::string& game, const fs::path& out_dir, const Options& o, xsflib::cli::FileNameRegistries& names,
              std::vector<fs::path>& mini_paths)
 {
+    const xsflib::cli::ProgressTicker progress = usf::rip::StartStage("writing the set", "writing");
+
+    std::vector<usf::rip::Track> tracks;
+    std::vector<usf::rip::TrackWords> words;
+    for (const Job& job : jobs)
+    {
+        tracks.push_back(profile.tracks[job.track]);
+        words.push_back(job.run.words);
+    }
+    const usf::rip::SetSections set = usf::rip::BuildSet(snapshot, tracks, o.trim ? &words : nullptr);
+
+    std::error_code error;
+    fs::create_directories(out_dir, error);
+    if (error)
+    {
+        std::fprintf(stderr, "error: can't create %s: %s\n", xsflib::Utf8(out_dir).c_str(), error.message().c_str());
+        return 1;
+    }
+
     xsflib::rip::FileNames& out_names = xsflib::cli::NamesIn(names, out_dir, ".usflib", ".miniusf");
 
     usf::rip::SetTags tags;
@@ -239,22 +261,27 @@ int WriteSet(const GameProfile& profile, const usf::rip::SetSections& set, const
 }
 
 // Each mini, played back with the library, must give what its untrimmed state gave. Returns 1 if a mini differs, or 0.
-int CheckMinis(const std::vector<Job>& jobs, const std::vector<fs::path>& mini_paths, const Options& o)
+int CheckMinis(std::vector<Job>& jobs, const std::vector<fs::path>& mini_paths, const Options& o)
 {
-    // An exception from a check, such as running out of memory, becomes the error of that mini.
+    // An exception from a check, such as running out of memory, becomes the error of that mini. AnalyzeLengths prints
+    // the progress lines. A check analyzes no length, and returns false.
     std::vector<std::optional<std::string>> problems(jobs.size());
-    const auto check = [&](size_t i)
+    const auto check = [&](const Job& job)
     {
         try
         {
-            problems[i] = usf::rip::CheckTrack(xsflib::Utf8(mini_paths[i]), jobs[i].run);
+            problems[job.position] = usf::rip::CheckTrack(xsflib::Utf8(mini_paths[job.position]), job.run);
         }
         catch (const std::exception& e)
         {
-            problems[i] = e.what();
+            problems[job.position] = e.what();
         }
+
+        return false;
     };
-    xsflib::cli::RunParallel(jobs.size(), o.jobs, check);
+    xsflib::cli::AnalysisSettings checking;
+    checking.progress = "checked";
+    xsflib::cli::AnalyzeLengths(jobs, o.jobs, check, checking);
 
     int result = 0;
     size_t same = 0;
@@ -276,11 +303,20 @@ int CheckMinis(const std::vector<Job>& jobs, const std::vector<fs::path>& mini_p
     return result;
 }
 
+// Boots the game to the snapshot, with progress lines.
+usf::rip::Snapshot BootToSnapshot(const GameProfile& profile, std::vector<uint8_t> rom, const Options& o)
+{
+    const xsflib::cli::ProgressTicker progress =
+        usf::rip::StartStage("booting the game to the snapshot point", "booting");
+
+    return usf::rip::TakeSnapshot(profile, std::move(rom), o.pif_rom);
+}
+
 // Rips one set of the image into `out_dir`, with the game tag `game`.
 int RipSet(std::vector<uint8_t> rom, const GameProfile& profile, std::vector<Job> jobs, const std::string& game,
            const fs::path& out_dir, const Options& o, xsflib::cli::FileNameRegistries& names)
 {
-    const usf::rip::Snapshot snapshot = usf::rip::TakeSnapshot(profile, std::move(rom), o.pif_rom);
+    const usf::rip::Snapshot snapshot = BootToSnapshot(profile, std::move(rom), o);
     std::fprintf(stderr, "snapshot at %.3f s, arrival %d\n", snapshot.seconds, snapshot.arrival);
 
     // Each track runs from the snapshot.
@@ -308,26 +344,8 @@ int RipSet(std::vector<uint8_t> rom, const GameProfile& profile, std::vector<Job
         return 1;
     }
 
-    // The set.
-    std::vector<usf::rip::Track> tracks;
-    std::vector<usf::rip::TrackWords> words;
-    for (const Job& job : jobs)
-    {
-        tracks.push_back(profile.tracks[job.track]);
-        words.push_back(job.run.words);
-    }
-    const usf::rip::SetSections set = usf::rip::BuildSet(snapshot, tracks, o.trim ? &words : nullptr);
-
-    std::error_code error;
-    fs::create_directories(out_dir, error);
-    if (error)
-    {
-        std::fprintf(stderr, "error: can't create %s: %s\n", xsflib::Utf8(out_dir).c_str(), error.message().c_str());
-        return 1;
-    }
-
     std::vector<fs::path> mini_paths;
-    if (WriteSet(profile, set, jobs, game, out_dir, o, names, mini_paths) != 0)
+    if (WriteSet(profile, snapshot, jobs, game, out_dir, o, names, mini_paths) != 0)
     {
         return 1;
     }
@@ -389,6 +407,7 @@ bool ReadSetImage(const std::string& input, const fs::path& path, std::vector<ui
 // Returns false after printing why it can't.
 bool ReadImage(const std::string& input, const fs::path& path, std::vector<uint8_t>& rom)
 {
+    const xsflib::cli::ProgressTicker progress = usf::rip::StartStage("reading " + input, "reading");
     if (xsflib::rip::IsRomSet(path))
     {
         return ReadSetImage(input, path, rom);

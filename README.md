@@ -119,6 +119,9 @@ that a save state can't record. Each track then runs from that state, with the t
 At the end, `usfrip` loads each mini with its library, as a player would. It checks that the mini renders the same
 samples as the untrimmed state over its length and fade.
 
+A rip can take many minutes, because each track plays through at least once. `usfrip` prints a line as each stage
+starts, and then a progress line such as `  ran 37 of 256` at least every 5 seconds.
+
 Every file of the set has the tags `_enablecompare=1` and `_enableFIFOfull=1`. Each mini also has `game`, `title`,
 `track`, `usfby`, `utf8=1` and the length tags. The `game` tag is the name of the image or of the Aleck64 set, unless
 `--game` gives another, and the library is named after it. Each track's title gives the song's number in the game, such
